@@ -1741,8 +1741,9 @@ without `unique` lines shows an empty unique list.
   ring rule out (a second +1 to a maximum, or Intimidate beside +1 to maximum Endurance Charges).
   A unique that draws more random modifiers from a higher item level (Watcher's Eye: three from item level 86, as the Uber
   Elder drops it) says so under the item level, with a button that sets that level; at that level the item gets the extra
-  modifier (the random ones are rolled again), and below it loses it. An older Gateway that does not send
-  `rowsByItemLevel` shows nothing.
+  modifier (the random ones are rolled again), and below it loses it. Each random pool grows by itself, from its
+  `highLevel`/`highLevelCount` in the Gateway's catalog; with several pools the line gives the total at each rising level.
+  An older Gateway that does not send them shows nothing.
 - **Corruption** (center): **None**, **Vaal corruption** or **Volatile Vaal Orb**, never both:
   - **Vaal corruption** chooses one corruption implicit from the base's corrupted pool on the **Corruption implicits**
     page. It is added alongside the unique's existing implicits (choosing another replaces it), and the item is marked

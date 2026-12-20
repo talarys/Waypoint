@@ -76,17 +76,17 @@ sealed record UniqueRollOption(string Id, IReadOnlyList<int> Values, IReadOnlyLi
 /// <summary>A random unique modifier pool from a catalog "unique" line ("rolls"): the options it draws from and how
 /// several draws of it stay distinct.</summary>
 /// <param name="Repeats">The same option can be drawn more than once (Precursor's Emblem).</param>
-sealed record UniqueRollPool(string? Distinct, IReadOnlyList<UniqueRollOption> Options, bool Repeats = false);
+/// <param name="HighLevel">With <paramref name="HighLevelCount"/>: from this item level the pool draws that many rows instead of
+/// its base count (a catalog "highLevel"/"highLevelCount"; only a rise is sent, null from an older Gateway).</param>
+sealed record UniqueRollPool(string? Distinct, IReadOnlyList<UniqueRollOption> Options, bool Repeats = false,
+    int? HighLevel = null, int? HighLevelCount = null);
 
-/// <summary>From <paramref name="ItemLevel"/> a unique draws <paramref name="Rows"/> random modifiers in total (a catalog
-/// "rowsByItemLevel" entry: only rises are listed, the count below the first is the unique's own).</summary>
+/// <summary>From <paramref name="ItemLevel"/> a unique draws <paramref name="Rows"/> random modifiers in total.</summary>
 sealed record UniqueLevelRows(int ItemLevel, int Rows);
 
-/// <summary>A selectable unique from a catalog "unique" line (a definition or one of its variants).
-/// <paramref name="RowsByItemLevel"/> is null for an older Gateway or a unique whose item level changes nothing.</summary>
+/// <summary>A selectable unique from a catalog "unique" line (a definition or one of its variants).</summary>
 sealed record CraftUnique(string Name, string Base, string Class, int ItemLevel, IReadOnlyList<string> States, int Fractured,
-    bool Volatile, IReadOnlyList<UniqueMod> Mods, IReadOnlyList<UniqueRollPool>? Rolls = null, int MaxQuality = 0,
-    IReadOnlyList<UniqueLevelRows>? RowsByItemLevel = null);
+    bool Volatile, IReadOnlyList<UniqueMod> Mods, IReadOnlyList<UniqueRollPool>? Rolls = null, int MaxQuality = 0);
 
 /// <summary>
 /// What the item crafter offers, from the Gateway itself (<c>GameServer.Gateway crafter</c>, the server's
@@ -253,9 +253,7 @@ sealed class CrafterCatalog
                             m.TryGetProperty("roll", out var roll) && roll.ValueKind == JsonValueKind.Number ? roll.GetInt32() : null))],
                         e.TryGetProperty("rolls", out var rolls) && rolls.ValueKind == JsonValueKind.Array
                             ? [.. rolls.EnumerateArray().Select(ParseRollPool)] : null,
-                        e.TryGetProperty("maxQuality", out var maxQuality) ? maxQuality.GetInt32() : 0,
-                        e.TryGetProperty("rowsByItemLevel", out var byLevel) && byLevel.ValueKind == JsonValueKind.Array
-                            ? [.. byLevel.EnumerateArray().Select(r => new UniqueLevelRows(Int(r, "itemLevel"), Int(r, "rows"))).OrderBy(r => r.ItemLevel)] : null));
+                        e.TryGetProperty("maxQuality", out var maxQuality) ? maxQuality.GetInt32() : 0));
                     break;
             }
         }
@@ -271,7 +269,9 @@ sealed class CrafterCatalog
         e.TryGetProperty("distinct", out var distinct) && distinct.ValueKind == JsonValueKind.String ? distinct.GetString() : null,
         e.TryGetProperty("options", out var options) && options.ValueKind == JsonValueKind.Array
             ? [.. options.EnumerateArray().Select(ParseRollOption)] : [],
-        Bool(e, "repeats", false));
+        Bool(e, "repeats", false),
+        e.TryGetProperty("highLevel", out var highLevel) && highLevel.ValueKind == JsonValueKind.Number ? highLevel.GetInt32() : null,
+        e.TryGetProperty("highLevelCount", out var highLevelCount) && highLevelCount.ValueKind == JsonValueKind.Number ? highLevelCount.GetInt32() : null);
 
     static UniqueRollOption ParseRollOption(JsonElement e) => new(Str(e, "id"),
         e.TryGetProperty("values", out var values) && values.ValueKind == JsonValueKind.Array

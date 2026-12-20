@@ -409,7 +409,7 @@ partial class UniqueCrafterWindow : FormWindow
     /// <summary>Beside the item level: where the unique draws more random modifiers, and a button to go there.</summary>
     void ShowLevelRule()
     {
-        var rises = _catalogUnique?.RowsByItemLevel;
+        var rises = _catalogUnique is null ? null : UniqueCrafting.Rises(_catalogUnique);
         var next = _catalogUnique is null ? null : UniqueCrafting.NextRise(_catalogUnique, _item.ItemLevel);
         bool shown = rises is { Count: > 0 };
         LevelRuleText.Text = shown ? string.Join("; ", rises!.Select(r => L.Text("{0} random modifiers from item level {1}", r.Rows, r.ItemLevel))) : "";
