@@ -17,30 +17,6 @@ static class UniqueCrafting
 
     public static bool HasRolls(CraftUnique unique) => unique.Rolls is { Count: > 0 };
 
-    /// <summary>The item levels above the unique's own from which one of its roll pools draws more rows (a pool's
-    /// "highLevel"), each with the total random modifiers the unique has there, in order; empty from an older Gateway.</summary>
-    public static IReadOnlyList<UniqueLevelRows> Rises(CraftUnique unique)
-    {
-        if (unique.Rolls is not { Count: > 0 } pools) return [];
-        var slots = SlotsByPool(unique);
-        var levels = pools.Where(p => p.HighLevel is int from && from > unique.ItemLevel && p.HighLevelCount is not null)
-            .Select(p => p.HighLevel!.Value).Distinct().Order();
-        var rises = new List<UniqueLevelRows>();
-        int best = slots.Sum(s => s.Value.Count);
-        foreach (int level in levels)
-        {
-            int rows = slots.Sum(s => Pool(unique, s.Key) is { HighLevel: int from, HighLevelCount: int more } && level >= from && from > unique.ItemLevel
-                ? Math.Max(more, s.Value.Count) : s.Value.Count);
-            if (rows <= best) continue;
-            best = rows;
-            rises.Add(new UniqueLevelRows(level, rows));
-        }
-        return rises;
-    }
-
-    /// <summary>The first rise above <paramref name="level"/>, or null.</summary>
-    public static UniqueLevelRows? NextRise(CraftUnique unique, int level) => Rises(unique).FirstOrDefault(r => r.ItemLevel > level);
-
     static Dictionary<int, List<int>> SlotsByPool(CraftUnique unique)
     {
         var slots = new Dictionary<int, List<int>>();
@@ -53,60 +29,145 @@ static class UniqueCrafting
         return slots;
     }
 
-    /// <summary>How many slots each pool has at item level <paramref name="level"/> (the template's own below a pool's
-    /// "highLevel", its "highLevelCount" from it); only a template made below that level can grow.</summary>
-    static Dictionary<int, int> SlotCounts(CraftUnique unique, int level) => SlotsByPool(unique).ToDictionary(s => s.Key,
-        s => Pool(unique, s.Key) is { HighLevel: int from, HighLevelCount: int more } && unique.ItemLevel < from && level >= from
-            ? Math.Max(more, s.Value.Count) : s.Value.Count);
+    /// <summary>How many random slots pool <paramref name="index"/> has at item level <paramref name="level"/>:
+    /// "highLevelCount" from its "highLevel", else its base "count". The unique's own slots stand when the pool has no rule
+    /// or the Gateway did not say its base count.</summary>
+    static int SlotsAt(CraftUnique unique, int index, int level, int own)
+    {
+        if (Pool(unique, index) is not { HighLevel: int from, HighLevelCount: int more } pool) return own;
+        int baseCount = pool.Count ?? (unique.ItemLevel < from ? own : -1);
+        return baseCount < 0 ? own : level >= from ? more : baseCount;
+    }
 
-    /// <summary>The unique as it is made at item level <paramref name="level"/>: each pool that draws more rows there gets
-    /// the extra slots (copies of its last slot, after it). The slots are what the item holds, since the crafter sends its
-    /// modifiers as they are. A unique with no rise is returned as it is.</summary>
-    public static CraftUnique AtItemLevel(CraftUnique unique, int level)
+    /// <summary>The slot counts the unique should have at <paramref name="level"/>, per pool, without more slots than the
+    /// pool has options to draw without repeating (the server cannot make more).</summary>
+    static Dictionary<int, int> Wanted(CraftUnique unique, int level)
     {
         var slots = SlotsByPool(unique);
-        var counts = SlotCounts(unique, level);
-        if (slots.All(s => counts[s.Key] == s.Value.Count)) return unique;
-        var mods = new List<UniqueMod>();
-        for (int i = 0; i < unique.Mods.Count; i++)
+        var wanted = new Dictionary<int, int>();
+        for (int i = 0; i < (unique.Rolls?.Count ?? 0); i++)
         {
-            mods.Add(unique.Mods[i]);
-            if (unique.Mods[i].Roll is int pool && slots.TryGetValue(pool, out var list) && list[^1] == i)
-                mods.AddRange(Enumerable.Repeat(unique.Mods[i], counts[pool] - list.Count));
+            int own = slots.GetValueOrDefault(i)?.Count ?? 0;
+            int count = SlotsAt(unique, i, level, own);
+            var pool = unique.Rolls![i];
+            if (!pool.Repeats) count = Math.Min(count, Math.Max(own, pool.Options.Count(o => o.Weight > 0)));
+            wanted[i] = count;
         }
-        return unique with { Mods = mods };
+        return wanted;
     }
 
-    /// <summary>The item's modifiers after the unique changed from <paramref name="from"/> to <paramref name="to"/>
-    /// (<see cref="AtItemLevel"/> of one template): a pool that grew gets copies of its last slot and every random
-    /// modifier is rolled again, so no two share an option; a pool that shrank drops its last slots.</summary>
-    public static List<CraftedMod> Resize(CraftUnique from, CraftUnique to, IReadOnlyDictionary<string, CraftMod> catalogMods, Random random,
-        IReadOnlyList<CraftedMod> mods)
+    /// <summary>The item levels where the unique gets more random modifiers than one level below, each with the total
+    /// there, in order (from a pool's "highLevel"); empty from an older Gateway.</summary>
+    public static IReadOnlyList<UniqueLevelRows> Rises(CraftUnique unique)
     {
-        var copy = mods.Select(m => new CraftedMod { Id = m.Id, Section = m.Section, Values = [.. m.Values] }).ToList();
-        var before = SlotsByPool(from);
-        var after = SlotsByPool(to);
-        if (copy.Count < from.Mods.Count || before.All(b => after.GetValueOrDefault(b.Key)?.Count == b.Value.Count)) return copy;
-        var result = new List<CraftedMod>();
-        bool grew = false;
-        for (int i = 0; i < copy.Count; i++)
+        var rises = new List<UniqueLevelRows>();
+        foreach (int level in (unique.Rolls ?? []).Where(p => p.HighLevel is >= 1 and <= 100 && p.HighLevelCount is not null)
+            .Select(p => p.HighLevel!.Value).Distinct().Order())
         {
-            if (from.Mods.Count > i && from.Mods[i].Roll is int pool && before.TryGetValue(pool, out var list))
-            {
-                int difference = (after.GetValueOrDefault(pool)?.Count ?? list.Count) - list.Count;
-                if (difference < 0 && list.IndexOf(i) >= list.Count + difference) continue;
-                result.Add(copy[i]);
-                if (difference > 0 && list[^1] == i)
-                {
-                    grew = true;
-                    result.AddRange(Enumerable.Range(0, difference).Select(_ =>
-                        new CraftedMod { Id = copy[i].Id, Section = copy[i].Section, Values = [.. copy[i].Values] }));
-                }
-            }
-            else result.Add(copy[i]);
+            int now = Wanted(unique, level).Values.Sum(), before = Wanted(unique, level - 1).Values.Sum();
+            if (now > before) rises.Add(new UniqueLevelRows(level, now));
         }
-        return grew ? RollModifiers(to, catalogMods, random, result) : result;
+        return rises;
     }
+
+    /// <summary>The first rise above <paramref name="level"/>, or null.</summary>
+    public static UniqueLevelRows? NextRise(CraftUnique unique, int level) => Rises(unique).FirstOrDefault(r => r.ItemLevel > level);
+
+    /// <summary>Whether two shapes of one unique have the same number of random slots in every pool.</summary>
+    public static bool SameSlots(CraftUnique a, CraftUnique b)
+    {
+        var x = SlotsByPool(a);
+        var y = SlotsByPool(b);
+        return x.Keys.Union(y.Keys).All(k => (x.GetValueOrDefault(k)?.Count ?? 0) == (y.GetValueOrDefault(k)?.Count ?? 0));
+    }
+
+    /// <summary>The unique as it is made at item level <paramref name="level"/>: each pool has the slots it draws there
+    /// (copies of its last slot without Foulborn options, after it). The crafter sends the item's modifiers as they are, so
+    /// the slots are what the item holds. A unique with no rule is returned as it is.</summary>
+    public static CraftUnique AtItemLevel(CraftUnique unique, int level)
+    {
+        var wanted = Wanted(unique, level);
+        var slots = SlotsByPool(unique);
+        if (wanted.All(w => w.Value == (slots.GetValueOrDefault(w.Key)?.Count ?? 0))) return unique;
+        return Fit(unique, wanted, Item(unique), out _).Unique;
+    }
+
+    /// <summary>Whether the item's modifiers already fill every slot of <paramref name="unique"/>: each random slot holds one
+    /// of its pool's options (or a Foulborn replacement), in the same sections.</summary>
+    public static bool HoldsSlots(CraftUnique unique, IReadOnlyList<CraftedMod> mods) =>
+        mods.Count >= unique.Mods.Count && Enumerable.Range(0, unique.Mods.Count).All(i =>
+            mods[i].Section == unique.Mods[i].Section
+            && (unique.Mods[i].Roll is not int p || Pool(unique, p) is not { } pool || FindOption(pool, mods[i]) is not null
+                || IsFoulbornReplacement(unique.Mods[i], mods[i])));
+
+    static List<CraftedMod> Item(CraftUnique unique) =>
+        [.. unique.Mods.Select(m => new CraftedMod { Id = m.Id, Section = m.Section, Values = [.. m.Values] })];
+
+    /// <summary>Reshapes <paramref name="unique"/> and the item's <paramref name="mods"/> together to <paramref name="wanted"/>
+    /// slots per pool: a pool that shrank drops its last plain slots (a Foulborn replacement stays when it can), a pool that
+    /// grew gets copies of its last slot (or of its first option when it had none), reported in <paramref name="added"/>.</summary>
+    static (CraftUnique Unique, List<CraftedMod> Mods) Fit(CraftUnique unique, IReadOnlyDictionary<int, int> wanted,
+        IReadOnlyList<CraftedMod> mods, out HashSet<int> added)
+    {
+        var addedSlots = new HashSet<int>();
+        added = addedSlots;
+        var copy = mods.Select(m => new CraftedMod { Id = m.Id, Section = m.Section, Values = [.. m.Values] }).ToList();
+        var slots = SlotsByPool(unique);
+        if (copy.Count < unique.Mods.Count) return (unique, copy);
+        var drop = new HashSet<int>();
+        foreach (var (pool, list) in slots)
+        {
+            int excess = list.Count - wanted.GetValueOrDefault(pool, list.Count);
+            if (excess > 0)
+                foreach (int i in list.AsEnumerable().Reverse().OrderBy(i => IsFoulbornReplacement(unique.Mods[i], copy[i]) ? 1 : 0).Take(excess))
+                    drop.Add(i);
+        }
+        var resultMods = new List<UniqueMod>();
+        var resultItem = new List<CraftedMod>();
+        void Grow(UniqueMod template, CraftedMod item, int count)
+        {
+            for (int n = 0; n < count; n++)
+            {
+                resultMods.Add(template with { Foulborn = null });
+                resultItem.Add(new CraftedMod { Id = item.Id, Section = item.Section, Values = [.. item.Values] });
+                addedSlots.Add(resultMods.Count - 1);
+            }
+        }
+        for (int i = 0; i < unique.Mods.Count; i++)
+        {
+            if (drop.Contains(i)) continue;
+            resultMods.Add(unique.Mods[i]);
+            resultItem.Add(copy[i]);
+            if (unique.Mods[i].Roll is int p && slots.TryGetValue(p, out var list) && list[^1] == i)
+                Grow(unique.Mods[i], copy[i], wanted.GetValueOrDefault(p, list.Count) - list.Count);
+        }
+        foreach (var (p, count) in wanted.Where(w => w.Value > 0 && !slots.ContainsKey(w.Key)))
+        {
+            var pool = Pool(unique, p)!;
+            if (pool.Options.FirstOrDefault(o => o.Weight > 0) is not { } first) continue;
+            var seed = new UniqueMod(first.Id, pool.Section, first.Values, first.Ranges, null, p);
+            Grow(seed, new CraftedMod { Id = first.Id, Section = pool.Section, Values = [.. first.Values] }, count);
+        }
+        resultItem.AddRange(copy.Skip(unique.Mods.Count));
+        return (unique with { Mods = resultMods }, resultItem);
+    }
+
+    /// <summary>The item's modifiers after the unique changed from <paramref name="from"/> to the slot counts of
+    /// <paramref name="to"/> (<see cref="AtItemLevel"/>): only the new slots are drawn, among the options their pool still
+    /// allows next to the slots that stay; the user's choices and values elsewhere are kept. <paramref name="result"/> is
+    /// <paramref name="from"/> shaped like the item now is.</summary>
+    public static List<CraftedMod> Resize(CraftUnique from, CraftUnique to, IReadOnlyDictionary<string, CraftMod> catalogMods, Random random,
+        IReadOnlyList<CraftedMod> mods, out CraftUnique result)
+    {
+        var wanted = SlotsByPool(to).ToDictionary(s => s.Key, s => s.Value.Count);
+        foreach (int pool in SlotsByPool(from).Keys) wanted.TryAdd(pool, 0);
+        var (shaped, fitted) = Fit(from, wanted, mods, out var added);
+        result = shaped;
+        return added.Count == 0 ? fitted : RollModifiers(shaped, catalogMods, random, fitted, added);
+    }
+
+    public static List<CraftedMod> Resize(CraftUnique from, CraftUnique to, IReadOnlyDictionary<string, CraftMod> catalogMods, Random random,
+        IReadOnlyList<CraftedMod> mods) => Resize(from, to, catalogMods, random, mods, out _);
 
     public static int FoulbornCount(CraftUnique unique, IReadOnlyList<CraftedMod> mods)
     {
@@ -303,7 +364,7 @@ static class UniqueCrafting
     /// replacement and a chosen corruption implicit stay as they are. Without active mods the unique's template mods are
     /// the starting point.</summary>
     public static List<CraftedMod> RollModifiers(CraftUnique unique, IReadOnlyDictionary<string, CraftMod> catalogMods, Random random,
-        IReadOnlyList<CraftedMod>? activeMods = null)
+        IReadOnlyList<CraftedMod>? activeMods = null, IReadOnlySet<int>? only = null)
     {
         var source = activeMods is null
             ? unique.Mods.Select(m => new CraftedMod { Id = m.Id, Section = m.Section, Values = [.. m.Values] }).ToList()
@@ -319,13 +380,30 @@ static class UniqueCrafting
             slots.Add(i);
         }
         var rolled = new List<(int PoolIndex, UniqueRollOption Option)>();
+        // Drawing only some slots: the others are options already taken.
+        var kept = new Dictionary<int, List<(int Index, UniqueRollOption Option)>>();
+        if (only is not null)
+            foreach (var (rollIndex, slots) in slotsByPool)
+                foreach (int slot in slots.Where(s => !only.Contains(s)))
+                    if (FindOption(Pool(unique, rollIndex)!, source[slot]) is { } held)
+                    {
+                        rolled.Add((rollIndex, held.Option));
+                        if (!kept.TryGetValue(rollIndex, out var heldList)) kept[rollIndex] = heldList = [];
+                        heldList.Add(held);
+                    }
         foreach (var (rollIndex, slots) in slotsByPool)
         {
             var pool = Pool(unique, rollIndex)!;
             var taken = new List<UniqueRollOption>();
             var takenIndices = new HashSet<int>();
+            foreach (var held in kept.GetValueOrDefault(rollIndex) ?? [])
+            {
+                taken.Add(held.Option);
+                takenIndices.Add(held.Index);
+            }
             foreach (int slot in slots)
             {
+                if (only is not null && !only.Contains(slot)) continue;
                 var candidates = new List<(int Index, UniqueRollOption Option)>();
                 double total = 0;
                 for (int index = 0; index < pool.Options.Count; index++)

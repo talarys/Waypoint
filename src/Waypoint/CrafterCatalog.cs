@@ -77,9 +77,9 @@ sealed record UniqueRollOption(string Id, IReadOnlyList<int> Values, IReadOnlyLi
 /// several draws of it stay distinct.</summary>
 /// <param name="Repeats">The same option can be drawn more than once (Precursor's Emblem).</param>
 /// <param name="HighLevel">With <paramref name="HighLevelCount"/>: from this item level the pool draws that many rows instead of
-/// its base count (a catalog "highLevel"/"highLevelCount"; only a rise is sent, null from an older Gateway).</param>
+/// its base <paramref name="Count"/> (a catalog "highLevel"/"highLevelCount"; only a rise is sent, null from an older Gateway).</param>
 sealed record UniqueRollPool(string? Distinct, IReadOnlyList<UniqueRollOption> Options, bool Repeats = false,
-    int? HighLevel = null, int? HighLevelCount = null);
+    int? HighLevel = null, int? HighLevelCount = null, int? Count = null, string Section = "explicit");
 
 /// <summary>From <paramref name="ItemLevel"/> a unique draws <paramref name="Rows"/> random modifiers in total.</summary>
 sealed record UniqueLevelRows(int ItemLevel, int Rows);
@@ -271,7 +271,9 @@ sealed class CrafterCatalog
             ? [.. options.EnumerateArray().Select(ParseRollOption)] : [],
         Bool(e, "repeats", false),
         e.TryGetProperty("highLevel", out var highLevel) && highLevel.ValueKind == JsonValueKind.Number ? highLevel.GetInt32() : null,
-        e.TryGetProperty("highLevelCount", out var highLevelCount) && highLevelCount.ValueKind == JsonValueKind.Number ? highLevelCount.GetInt32() : null);
+        e.TryGetProperty("highLevelCount", out var highLevelCount) && highLevelCount.ValueKind == JsonValueKind.Number ? highLevelCount.GetInt32() : null,
+        e.TryGetProperty("count", out var count) && count.ValueKind == JsonValueKind.Number ? count.GetInt32() : null,
+        e.TryGetProperty("section", out var section) && section.ValueKind == JsonValueKind.String ? section.GetString()! : "explicit");
 
     static UniqueRollOption ParseRollOption(JsonElement e) => new(Str(e, "id"),
         e.TryGetProperty("values", out var values) && values.ValueKind == JsonValueKind.Array

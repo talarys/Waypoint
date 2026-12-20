@@ -14,7 +14,7 @@ public class UniqueCraftingTests
         false, level, count);
 
     static CraftUnique Eye(params UniqueRollPool[] pools) => new("Eye", "Metadata/Items/Jewels/JewelInt", "Jewel", 85, [], 0, false,
-        [Slot("Fixed", null), Slot("A", 0), Slot("A", 0), .. pools.Length > 1 ? new[] { Slot("B", 1) } : []], pools);
+        [Slot("Fixed", null), Slot("A", 0), Slot("B", 0), .. pools.Length > 1 ? new[] { Slot("B", 1) } : []], pools);
 
     static readonly Dictionary<string, CraftMod> CatalogMods = new[] { "A", "B", "C", "D" }.ToDictionary(id => id, id => Mod(id, (1, 2)));
 
@@ -37,6 +37,8 @@ public class UniqueCraftingTests
         Assert.Equal(3, grown.Skip(1).Select(m => m.Id).Distinct().Count());
         var shrunk = UniqueCrafting.Resize(at86, template, CatalogMods, new Random(1), grown);
         Assert.Equal(grown.Take(3).Select(m => m.Id), shrunk.Select(m => m.Id));
+        // Only the new slot was drawn: the user's choices stay.
+        Assert.Equal(Item(template).Select(m => m.Id), grown.Take(3).Select(m => m.Id));
     }
 
     [Fact]
@@ -53,6 +55,22 @@ public class UniqueCraftingTests
         var back = UniqueCrafting.Resize(at90, template, CatalogMods, new Random(2), grown);
         Assert.Equal(grown.Take(3).Select(m => m.Id).Append(grown[4].Id), back.Select(m => m.Id).Skip(0).Take(4).Take(3).Append(back[3].Id));
         Assert.Equal(4, back.Count);
+    }
+
+    [Fact]
+    public void A_template_at_or_above_the_level_shrinks_below_it_when_the_base_count_is_known_and_grown_slots_keep_the_user_picks()
+    {
+        var template = Eye(Pool(86, 3) with { Count = 2 }) with { ItemLevel = 90, Mods = [Slot("Fixed", null), Slot("A", 0), Slot("B", 0), Slot("C", 0)] };
+        var low = UniqueCrafting.AtItemLevel(template, 60);
+        Assert.Equal([null, 0, 0], low.Mods.Select(m => m.Roll));
+        Assert.Equal([new UniqueLevelRows(86, 3)], UniqueCrafting.Rises(template));
+        // A user pick in the template's first pool slots is kept when a slot is added.
+        var t = Eye(Pool(86, 3));
+        var item = Item(t);
+        item[1] = new CraftedMod { Id = "D", Section = "explicit", Values = [2] };
+        var grown = UniqueCrafting.Resize(t, UniqueCrafting.AtItemLevel(t, 90), CatalogMods, new Random(4), item);
+        Assert.Equal(["D", "B"], grown.Skip(1).Take(2).Select(m => m.Id));
+        Assert.DoesNotContain(grown[3].Id, new[] { "D", "B" });
     }
 
     [Fact]

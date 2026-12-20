@@ -169,9 +169,6 @@ public partial class UniqueCrafterWindow : FormWindow
     {
         _catalogUnique = unique;
         _unique = unique;
-        if (saved is not null && UniqueCrafting.AtItemLevel(unique, saved.ItemLevel) is var leveled && leveled.Mods.Count > unique.Mods.Count
-            && saved.Mods.Count >= leveled.Mods.Count && leveled.Mods.Zip(saved.Mods).All(p => p.First.Section == p.Second.Section))
-            _unique = leveled;
         if (saved is null)
         {
             _mode = "none";
@@ -196,6 +193,12 @@ public partial class UniqueCrafterWindow : FormWindow
             _mode = _item.UniqueMode is "vaal" or "volatile" ? _item.UniqueMode : "none";
             if (_mode == "volatile" && !unique.Volatile) _mode = "none";
             _item.UniqueMode = _mode;
+            // The item's level may call for slots it lacks (saved before the rule): add them, keeping the rest.
+            if (_catalog is not null && UniqueCrafting.AtItemLevel(unique, _item.ItemLevel) is var leveled && !UniqueCrafting.SameSlots(leveled, unique))
+            {
+                if (UniqueCrafting.HoldsSlots(leveled, _item.Mods)) _unique = leveled;
+                else { _item.Mods = UniqueCrafting.Resize(unique, leveled, _catalog.Mods, Random.Shared, _item.Mods, out var shaped); _unique = shaped; }
+            }
             _corruptionId = _mode == "vaal" ? FindChosenCorruption(_unique, _item) : null;
         }
         ShowUniques();
@@ -393,9 +396,9 @@ public partial class UniqueCrafterWindow : FormWindow
     {
         if (_catalogUnique is null || _unique is null || _catalog is null) return false;
         var next = UniqueCrafting.AtItemLevel(_catalogUnique, _item.ItemLevel);
-        if (next.Mods.Count == _unique.Mods.Count) return false;
-        _item.Mods = UniqueCrafting.Resize(_unique, next, _catalog.Mods, Random.Shared, _item.Mods);
-        _unique = next;
+        if (UniqueCrafting.SameSlots(next, _unique)) return false;
+        _item.Mods = UniqueCrafting.Resize(_unique, next, _catalog.Mods, Random.Shared, _item.Mods, out var shaped);
+        _unique = shaped;
         return true;
     }
 
