@@ -78,9 +78,15 @@ sealed record UniqueRollOption(string Id, IReadOnlyList<int> Values, IReadOnlyLi
 /// <param name="Repeats">The same option can be drawn more than once (Precursor's Emblem).</param>
 sealed record UniqueRollPool(string? Distinct, IReadOnlyList<UniqueRollOption> Options, bool Repeats = false);
 
-/// <summary>A selectable unique from a catalog "unique" line (a definition or one of its variants).</summary>
+/// <summary>From <paramref name="ItemLevel"/> a unique draws <paramref name="Rows"/> random modifiers in total (a catalog
+/// "rowsByItemLevel" entry: only rises are listed, the count below the first is the unique's own).</summary>
+sealed record UniqueLevelRows(int ItemLevel, int Rows);
+
+/// <summary>A selectable unique from a catalog "unique" line (a definition or one of its variants).
+/// <paramref name="RowsByItemLevel"/> is null for an older Gateway or a unique whose item level changes nothing.</summary>
 sealed record CraftUnique(string Name, string Base, string Class, int ItemLevel, IReadOnlyList<string> States, int Fractured,
-    bool Volatile, IReadOnlyList<UniqueMod> Mods, IReadOnlyList<UniqueRollPool>? Rolls = null, int MaxQuality = 0);
+    bool Volatile, IReadOnlyList<UniqueMod> Mods, IReadOnlyList<UniqueRollPool>? Rolls = null, int MaxQuality = 0,
+    IReadOnlyList<UniqueLevelRows>? RowsByItemLevel = null);
 
 /// <summary>
 /// What the item crafter offers, from the Gateway itself (<c>GameServer.Gateway crafter</c>, the server's
@@ -247,7 +253,9 @@ sealed class CrafterCatalog
                             m.TryGetProperty("roll", out var roll) && roll.ValueKind == JsonValueKind.Number ? roll.GetInt32() : null))],
                         e.TryGetProperty("rolls", out var rolls) && rolls.ValueKind == JsonValueKind.Array
                             ? [.. rolls.EnumerateArray().Select(ParseRollPool)] : null,
-                        e.TryGetProperty("maxQuality", out var maxQuality) ? maxQuality.GetInt32() : 0));
+                        e.TryGetProperty("maxQuality", out var maxQuality) ? maxQuality.GetInt32() : 0,
+                        e.TryGetProperty("rowsByItemLevel", out var byLevel) && byLevel.ValueKind == JsonValueKind.Array
+                            ? [.. byLevel.EnumerateArray().Select(r => new UniqueLevelRows(Int(r, "itemLevel"), Int(r, "rows"))).OrderBy(r => r.ItemLevel)] : null));
                     break;
             }
         }

@@ -1739,6 +1739,10 @@ without `unique` lines shows an empty unique list.
   above long lists; **Reroll modifiers** rolls them again, keeping a Foulborn replacement and the chosen corruption
   implicit. Precursor's Emblem can have the same modifier more than once; the list leaves out what the others on the
   ring rule out (a second +1 to a maximum, or Intimidate beside +1 to maximum Endurance Charges).
+  A unique that draws more random modifiers from a higher item level (Watcher's Eye: three from item level 86, as the Uber
+  Elder drops it) says so under the item level, with a button that sets that level; at that level the item gets the extra
+  modifier (the random ones are rolled again), and below it loses it. An older Gateway that does not send
+  `rowsByItemLevel` shows nothing.
 - **Corruption** (center): **None**, **Vaal corruption** or **Volatile Vaal Orb**, never both:
   - **Vaal corruption** chooses one corruption implicit from the base's corrupted pool on the **Corruption implicits**
     page. It is added alongside the unique's existing implicits (choosing another replaces it), and the item is marked

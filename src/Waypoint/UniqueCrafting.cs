@@ -17,6 +17,48 @@ static class UniqueCrafting
 
     public static bool HasRolls(CraftUnique unique) => unique.Rolls is { Count: > 0 };
 
+    /// <summary>The first item level above <paramref name="level"/> from which the unique draws more random modifiers
+    /// (the server's "rowsByItemLevel"), or null when there is none or the server does not say.</summary>
+    public static UniqueLevelRows? NextRise(CraftUnique unique, int level) =>
+        unique.RowsByItemLevel?.FirstOrDefault(r => r.ItemLevel > level);
+
+    /// <summary>The unique as it is made at item level <paramref name="level"/>: a template that draws its random
+    /// modifiers from one pool and gains rows at a higher item level gets the extra slots (a copy of its last random slot,
+    /// after it); any other unique is returned as it is. The slots are what the item holds, since the crafter sends its
+    /// modifiers as they are.</summary>
+    public static CraftUnique AtItemLevel(CraftUnique unique, int level)
+    {
+        if (unique.RowsByItemLevel is not { Count: > 0 } rises || !HasRolls(unique) || unique.ItemLevel >= rises[0].ItemLevel) return unique;
+        var slots = Enumerable.Range(0, unique.Mods.Count).Where(i => unique.Mods[i].Roll is not null).ToList();
+        if (slots.Count == 0 || slots.Select(i => unique.Mods[i].Roll).Distinct().Count() != 1) return unique;
+        int extra = (rises.LastOrDefault(r => r.ItemLevel <= level)?.Rows ?? slots.Count) - slots.Count;
+        if (extra <= 0) return unique;
+        var mods = unique.Mods.ToList();
+        mods.InsertRange(slots[^1] + 1, Enumerable.Repeat(unique.Mods[slots[^1]], extra));
+        return unique with { Mods = mods };
+    }
+
+    /// <summary>The item's modifiers after the unique changed from <paramref name="from"/> to <paramref name="to"/>
+    /// (<see cref="AtItemLevel"/> of one template): extra random slots are added and every random modifier rolled again, so
+    /// no two share an option; fewer slots drop the last random ones.</summary>
+    public static List<CraftedMod> Resize(CraftUnique from, CraftUnique to, IReadOnlyDictionary<string, CraftMod> catalogMods, Random random,
+        IReadOnlyList<CraftedMod> mods)
+    {
+        var result = mods.Select(m => new CraftedMod { Id = m.Id, Section = m.Section, Values = [.. m.Values] }).ToList();
+        int difference = to.Mods.Count - from.Mods.Count;
+        if (difference == 0) return result;
+        int last = Enumerable.Range(0, from.Mods.Count).Last(i => from.Mods[i].Roll is not null);
+        if (last >= result.Count) return result;
+        if (difference > 0)
+        {
+            result.InsertRange(last + 1, Enumerable.Range(0, difference).Select(_ =>
+                new CraftedMod { Id = result[last].Id, Section = result[last].Section, Values = [.. result[last].Values] }));
+            return RollModifiers(to, catalogMods, random, result);
+        }
+        result.RemoveRange(last + 1 + difference, -difference);
+        return result;
+    }
+
     public static int FoulbornCount(CraftUnique unique, IReadOnlyList<CraftedMod> mods)
     {
         int count = 0;

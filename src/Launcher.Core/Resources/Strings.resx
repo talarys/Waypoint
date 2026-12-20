@@ -10963,6 +10963,9 @@ Owned servers will stop. Automatic backup is {2}. Source, client and login keys 
   <data name="Text_a101713cac16" xml:space="preserve">
     <value>Get Python</value>
   </data>
+  <data name="Text_a1162c18168c" xml:space="preserve">
+    <value>{0} random modifiers from item level {1}</value>
+  </data>
   <data name="Text_a14bac75fafd" xml:space="preserve">
     <value>Dialogue</value>
   </data>
@@ -11154,6 +11157,9 @@ Owned servers will stop. Automatic backup is {2}. Source, client and login keys 
   </data>
   <data name="Text_a45a59aa1dcf" xml:space="preserve">
     <value>could not close {0}: {1}</value>
+  </data>
+  <data name="Text_a45f59976cae" xml:space="preserve">
+    <value>Set to {0}</value>
   </data>
   <data name="Text_a46403b71ed5" xml:space="preserve">
     <value>Deleted {0} branch(es).</value>

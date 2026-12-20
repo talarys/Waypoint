@@ -8,6 +8,42 @@ public class UniqueCraftingTests
     static CraftMod Mod(string id, params (int Min, int Max)[] ranges) =>
         new(id, "", 1, 1, 1, [], [], [.. ranges.Select((r, i) => new CraftStat($"stat{i}", r.Min, r.Max))]);
 
+    static CraftUnique Eye(params UniqueLevelRows[] rises) => new("Eye", "Metadata/Items/Jewels/JewelInt", "Jewel", 85, [], 0, false,
+        [new UniqueMod("Fixed", "explicit", [1], [(1, 1)]), new UniqueMod("A", "explicit", [1], [(1, 2)], null, 0), new UniqueMod("A", "explicit", [1], [(1, 2)], null, 0)],
+        [new UniqueRollPool(null, [new UniqueRollOption("A", [1], [(1, 2)]), new UniqueRollOption("B", [1], [(1, 2)]), new UniqueRollOption("C", [1], [(1, 2)])])],
+        0, rises);
+
+    [Fact]
+    public void AtItemLevel_adds_the_random_slot_from_the_rising_level_and_Resize_follows()
+    {
+        var template = Eye(new UniqueLevelRows(86, 3));
+        Assert.Same(template, UniqueCrafting.AtItemLevel(template, 85));
+        var at86 = UniqueCrafting.AtItemLevel(template, 100);
+        Assert.Equal(4, at86.Mods.Count);
+        Assert.Equal([null, 0, 0, 0], at86.Mods.Select(m => m.Roll));
+        Assert.Equal(86, UniqueCrafting.NextRise(template, 85)!.ItemLevel);
+        Assert.Null(UniqueCrafting.NextRise(template, 86));
+        var mods = Enumerable.Range(0, 3).Select(i => new CraftedMod { Id = i == 0 ? "Fixed" : "A", Section = "explicit", Values = [1] }).ToList();
+        var catalogMods = new Dictionary<string, CraftMod> { ["A"] = Mod("A", (1, 2)), ["B"] = Mod("B", (1, 2)), ["C"] = Mod("C", (1, 2)) };
+        var grown = UniqueCrafting.Resize(template, at86, catalogMods, new Random(1), mods);
+        Assert.Equal(4, grown.Count);
+        Assert.Equal("Fixed", grown[0].Id);
+        Assert.Equal(3, grown.Skip(1).Select(m => m.Id).Distinct().Count());
+        var shrunk = UniqueCrafting.Resize(at86, template, catalogMods, new Random(1), grown);
+        Assert.Equal(3, shrunk.Count);
+        Assert.Equal(grown.Take(3).Select(m => m.Id), shrunk.Select(m => m.Id));
+    }
+
+    [Fact]
+    public void AtItemLevel_leaves_an_older_catalog_and_a_unique_without_a_rule_alone()
+    {
+        var plain = Eye();
+        Assert.Same(plain, UniqueCrafting.AtItemLevel(plain, 100));
+        var none = plain with { RowsByItemLevel = null };
+        Assert.Same(none, UniqueCrafting.AtItemLevel(none, 100));
+        Assert.Null(UniqueCrafting.NextRise(none, 1));
+    }
+
     [Fact]
     public void ActiveMod_and_FoulbornCount_track_a_replaced_explicit_mod()
     {

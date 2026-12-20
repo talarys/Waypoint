@@ -29,6 +29,8 @@ public partial class UniqueCrafterWindow : FormWindow
     CrafterCatalog? _catalog;
     CrafterLanguage? _display;
     CraftUnique? _unique;
+    /// <summary>The catalog's line of the chosen unique; <see cref="_unique"/> is it with the random slots an item level adds.</summary>
+    CraftUnique? _catalogUnique;
     CraftedItem _item = new();
     List<CraftedItem> _saved = CraftedItems.Load(CraftedItems.UniqueFile);
     string _mode = "none";
@@ -165,7 +167,11 @@ public partial class UniqueCrafterWindow : FormWindow
 
     void OpenUnique(CraftUnique unique, CraftedItem? saved)
     {
+        _catalogUnique = unique;
         _unique = unique;
+        if (saved is not null && UniqueCrafting.AtItemLevel(unique, saved.ItemLevel) is var leveled && leveled.Mods.Count > unique.Mods.Count
+            && saved.Mods.Count >= leveled.Mods.Count && leveled.Mods.Zip(saved.Mods).All(p => p.First.Section == p.Second.Section))
+            _unique = leveled;
         if (saved is null)
         {
             _mode = "none";
@@ -190,7 +196,7 @@ public partial class UniqueCrafterWindow : FormWindow
             _mode = _item.UniqueMode is "vaal" or "volatile" ? _item.UniqueMode : "none";
             if (_mode == "volatile" && !unique.Volatile) _mode = "none";
             _item.UniqueMode = _mode;
-            _corruptionId = _mode == "vaal" ? FindChosenCorruption(unique, _item) : null;
+            _corruptionId = _mode == "vaal" ? FindChosenCorruption(_unique, _item) : null;
         }
         ShowUniques();
         ShowCorruption();
@@ -375,8 +381,39 @@ public partial class UniqueCrafterWindow : FormWindow
         if (_updating) return;
         _item.ItemLevel = (int)LevelSlider.Value;
         LevelBox.Text = _item.ItemLevel.ToString();
+        // A level that adds random modifiers changes the item's slots, so the whole editor is drawn again.
+        if (ApplyLevelRows()) { ShowItem(); ShowCorruption(); return; }
+        ShowLevelRule();
         ShowPreview();
         ShowCorruption();
+    }
+
+    /// <summary>Gives the item the random slots its unique draws at the item level (the server's rule), or takes them away.</summary>
+    bool ApplyLevelRows()
+    {
+        if (_catalogUnique is null || _unique is null || _catalog is null) return false;
+        var next = UniqueCrafting.AtItemLevel(_catalogUnique, _item.ItemLevel);
+        if (next.Mods.Count == _unique.Mods.Count) return false;
+        _item.Mods = UniqueCrafting.Resize(_unique, next, _catalog.Mods, Random.Shared, _item.Mods);
+        _unique = next;
+        return true;
+    }
+
+    /// <summary>Beside the item level: where the unique draws more random modifiers, and a button to go there.</summary>
+    void ShowLevelRule()
+    {
+        var rises = _catalogUnique?.RowsByItemLevel;
+        var next = _catalogUnique is null ? null : UniqueCrafting.NextRise(_catalogUnique, _item.ItemLevel);
+        bool shown = rises is { Count: > 0 };
+        LevelRuleText.Text = shown ? string.Join("; ", rises!.Select(r => L.Text("{0} random modifiers from item level {1}", r.Rows, r.ItemLevel))) : "";
+        LevelRulePanel.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
+        LevelRuleButton.Visibility = next is not null ? Visibility.Visible : Visibility.Collapsed;
+        LevelRuleButton.Content = next is null ? "" : L.Text("Set to {0}", next.ItemLevel);
+    }
+
+    void SetLevelRule(object sender, RoutedEventArgs e)
+    {
+        if (_catalogUnique is not null && UniqueCrafting.NextRise(_catalogUnique, _item.ItemLevel) is { } next) LevelSlider.Value = next.ItemLevel;
     }
 
     void QualityChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -458,6 +495,7 @@ public partial class UniqueCrafterWindow : FormWindow
                 : L.Text("Mark the unique Foulborn, then choose up to two explicit modifiers to replace.");
             LevelSlider.Value = _item.ItemLevel;
             LevelBox.Text = _item.ItemLevel.ToString();
+            ShowLevelRule();
             IReadOnlyList<CraftQuality> qualityTypes = _catalog?.QualitiesOf(UniqueBase) ?? [];
             QualityPanel.Visibility = UniqueBase is null || UniqueBase.Quality || qualityTypes.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
             var typeRows = CrafterCatalog.QualityTypeRows(UniqueBase, qualityTypes);
@@ -969,7 +1007,7 @@ public partial class UniqueCrafterWindow : FormWindow
         _updating = true;
         UniqueList.SelectedItem = null;
         _updating = false;
-        _unique = null;
+        _unique = _catalogUnique = null;
         _mode = "none";
         _corruptionId = null;
         _item = new CraftedItem();

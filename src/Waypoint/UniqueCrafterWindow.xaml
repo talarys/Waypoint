@@ -212,6 +212,10 @@
                             <Slider x:Name="LevelSlider" Minimum="1" Maximum="100" IsSnapToTickEnabled="True" TickFrequency="1" VerticalAlignment="Center"
                                     ValueChanged="LevelChanged" />
                         </DockPanel>
+                        <DockPanel x:Name="LevelRulePanel" Margin="0,4,0,0" Visibility="Collapsed">
+                            <Button x:Name="LevelRuleButton" DockPanel.Dock="Right" Margin="10,0,0,0" VerticalAlignment="Center" Click="SetLevelRule" />
+                            <TextBlock x:Name="LevelRuleText" Style="{StaticResource Shell.Secondary}" FontSize="11.5" TextWrapping="Wrap" VerticalAlignment="Center" />
+                        </DockPanel>
                     </StackPanel>
                     <StackPanel Grid.Column="2" x:Name="QualityPanel">
                         <TextBlock Style="{StaticResource Crafter.Heading}" Text="{l:Loc 'QUALITY'}" />
