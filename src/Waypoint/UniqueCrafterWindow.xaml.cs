@@ -38,6 +38,8 @@ public partial class UniqueCrafterWindow : FormWindow
 
     static readonly (string Mode, string Label)[] Modes = [("none", "None"), ("vaal", "Vaal corruption"), ("volatile", "Volatile Vaal Orb")];
 
+    readonly SearchDebounce _typing = new(a => System.Windows.Application.Current.Dispatcher.BeginInvoke(a));
+
     internal UniqueCrafterWindow(Shared shared)
     {
         _shared = shared;
@@ -63,6 +65,7 @@ public partial class UniqueCrafterWindow : FormWindow
         Theme.Changed += ThemeChanged;
         Closed += (_, _) =>
         {
+            _typing.Dispose();
             L.Current.PropertyChanged -= LanguageChanged;
             Theme.Changed -= ThemeChanged;
         };
@@ -135,7 +138,7 @@ public partial class UniqueCrafterWindow : FormWindow
 
     // --- Uniques ---
 
-    void UniqueSearchChanged(object sender, TextChangedEventArgs e) => ShowUniques();
+    void UniqueSearchChanged(object sender, TextChangedEventArgs e) => _typing.Request(ShowUniques);
 
     void ShowUniques()
     {
@@ -204,7 +207,7 @@ public partial class UniqueCrafterWindow : FormWindow
 
     // --- Corruption implicits ---
 
-    void CorruptionSearchChanged(object sender, TextChangedEventArgs e) => ShowCorruption();
+    void CorruptionSearchChanged(object sender, TextChangedEventArgs e) => _typing.Request(ShowCorruption);
 
     IReadOnlyList<(CraftMod Mod, string Text, string Detail)> CorruptionMods()
     {
@@ -947,7 +950,7 @@ public partial class UniqueCrafterWindow : FormWindow
         DeleteButton.IsEnabled = SavedList.SelectedItems.Count > 0;
     }
 
-    void SavedSearchChanged(object sender, TextChangedEventArgs e) => ShowSaved();
+    void SavedSearchChanged(object sender, TextChangedEventArgs e) => _typing.Request(ShowSaved);
 
     void SavedChosen(object sender, SelectionChangedEventArgs e)
     {

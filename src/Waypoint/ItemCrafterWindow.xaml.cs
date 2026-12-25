@@ -43,6 +43,8 @@ public partial class ItemCrafterWindow : FormWindow
     static readonly string[] Influences = ["shaper", "elder", "crusader", "redeemer", "hunter", "warlord"];
     static readonly string[] States = ["corrupted", "mirrored", "split", "synthesised", .. Influences];
 
+    readonly SearchDebounce _typing = new(a => System.Windows.Application.Current.Dispatcher.BeginInvoke(a));
+
     internal ItemCrafterWindow(Shared shared)
     {
         _shared = shared;
@@ -78,6 +80,7 @@ public partial class ItemCrafterWindow : FormWindow
         Theme.Changed += ThemeChanged;
         Closed += (_, _) =>
         {
+            _typing.Dispose();
             L.Current.PropertyChanged -= LanguageChanged;
             Theme.Changed -= ThemeChanged;
         };
@@ -291,7 +294,7 @@ public partial class ItemCrafterWindow : FormWindow
         ShowBases();
     }
 
-    void BaseSearchChanged(object sender, TextChangedEventArgs e) => ShowBases();
+    void BaseSearchChanged(object sender, TextChangedEventArgs e) => _typing.Request(ShowBases);
 
     void ShowBases()
     {
@@ -382,7 +385,11 @@ public partial class ItemCrafterWindow : FormWindow
         ShowMods();
     }
 
-    void ModFilterChanged(object sender, RoutedEventArgs e) => ShowMods();
+    void ModFilterChanged(object sender, RoutedEventArgs e)
+    {
+        // Typing waits for a pause; a combo box or check box acts at once.
+        if (sender is TextBox) _typing.Request(ShowMods); else ShowMods();
+    }
 
     void ShowMods()
     {
@@ -1064,7 +1071,7 @@ public partial class ItemCrafterWindow : FormWindow
         _ => L.Text("Normal"),
     };
 
-    void SavedSearchChanged(object sender, TextChangedEventArgs e) => ShowSaved();
+    void SavedSearchChanged(object sender, TextChangedEventArgs e) => _typing.Request(ShowSaved);
 
     void LabelChanged(object sender, TextChangedEventArgs e)
     {

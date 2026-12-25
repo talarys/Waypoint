@@ -142,7 +142,12 @@ sealed class CrafterLanguage(CrafterCatalog catalog)
     public IReadOnlyList<string> ThemeLines(CraftTheme theme) =>
         [.. CrafterCatalog.ThemeStats(theme, Description).Select(line => L.Text("Added Small Passive Skills grant: {0}", line))];
 
-    public IReadOnlyList<string> Lines(CraftMod mod, IReadOnlyList<int>? values = null) => ModText.Lines(mod, Description, values);
+    // A list shows every modifier of a kind with its roll ranges at each key typed: those lines are worded once.
+    readonly System.Collections.Concurrent.ConcurrentDictionary<CraftMod, IReadOnlyList<string>> _rangeLines = new(ReferenceEqualityComparer.Instance);
+
+    public IReadOnlyList<string> Lines(CraftMod mod, IReadOnlyList<int>? values = null) =>
+        values is not null ? ModText.Lines(mod, Description, values)
+            : _rangeLines.GetOrAdd(mod, m => ModText.Lines(m, Description, null));
 
     public IReadOnlyList<string> Lines(CraftBase? item, CraftedMod crafted, CraftMod mod) =>
         item?.Cluster?.Passives == mod.Id && catalog.Theme(item, [crafted]) is { } theme
