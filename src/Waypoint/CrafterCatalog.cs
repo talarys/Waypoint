@@ -55,7 +55,9 @@ sealed record QualityTypeRow(string? Id, string Text);
 
 sealed record DescriptionVariant(IReadOnlyList<string> When, string Text, IReadOnlyList<(string Name, int Stat)> Handlers);
 
-sealed record StatDescription(IReadOnlyList<string> Stats, IReadOnlyList<DescriptionVariant> Variants);
+/// <param name="Wrap">A flag stat with no wording of its own that conditions the mod's other lines ("While a Unique Enemy is
+/// in your Presence, {0}"): each of the mod's lines goes in place of {0}. Null for an ordinary description.</param>
+sealed record StatDescription(IReadOnlyList<string> Stats, IReadOnlyList<DescriptionVariant> Variants, string? Wrap = null);
 
 sealed record RareWord(int List, uint Key, string Text);
 
@@ -279,7 +281,8 @@ sealed class CrafterCatalog
         [.. e.GetProperty("stats").EnumerateArray().Select(s => s.GetString()!)],
         [.. e.GetProperty("variants").EnumerateArray().Select(v => new DescriptionVariant(
             [.. v.GetProperty("when").EnumerateArray().Select(w => w.GetString()!)], Str(v, "text"),
-            [.. v.GetProperty("handlers").EnumerateArray().Select(h => (h[0].GetString()!, h[1].GetInt32()))]))]);
+            [.. v.GetProperty("handlers").EnumerateArray().Select(h => (h[0].GetString()!, h[1].GetInt32()))]))],
+        e.TryGetProperty("wrap", out var wrap) && wrap.ValueKind == JsonValueKind.String ? wrap.GetString() : null);
 
     /// <summary>One of a base's "enchants": {"id", "values", "ranges": [[min, max] …]}.</summary>
     static CraftEnchant Enchant(JsonElement e) => new(Str(e, "id"),
@@ -442,9 +445,11 @@ static class ModText
     {
         var lines = new List<string>();
         var done = new HashSet<StatDescription>(ReferenceEqualityComparer.Instance);
+        string? wrap = null;
         foreach (var stat in mod.Stats)
         {
             if (describe(stat.Id) is not { } d || !done.Add(d)) continue;
+            if (d.Wrap is { Length: > 0 }) wrap ??= d.Wrap;
             var ranges = d.Stats.Select(id =>
             {
                 int i = IndexOf(mod, id);
@@ -453,7 +458,7 @@ static class ModText
             }).ToArray();
             if (Format(d, ranges) is { Length: > 0 } line) lines.AddRange(line.Split('\n'));
         }
-        return lines;
+        return wrap is null ? lines : [.. lines.Select(l => wrap.Replace("{0}", l))];
     }
 
     static int IndexOf(CraftMod mod, string stat)

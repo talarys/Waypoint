@@ -48,6 +48,32 @@ public class CrafterCatalogTests
     }
 
     [Fact]
+    public void A_presence_flag_stat_wraps_the_mods_other_lines()
+    {
+        var catalog = CrafterCatalog.Parse("""
+            {"type":"mod","id":"EldritchLife1","name":"","generation":28,"domain":1,"level":75,"families":[3],"tags":[],"stats":[{"id":"base_maximum_life","min":40,"max":50},{"id":"local_influence_mod_requires_unique_monster_presence","min":1,"max":1}]}
+            {"type":"mod","id":"EldritchHybrid1","name":"","generation":28,"domain":1,"level":75,"families":[4],"tags":[],"stats":[{"id":"mana_+%","min":-20,"max":-10},{"id":"base_maximum_life","min":5,"max":6},{"id":"local_influence_mod_requires_celestial_boss_presence","min":1,"max":1}]}
+            {"type":"mod","id":"PlainLife1","name":"","generation":28,"domain":1,"level":75,"families":[5],"tags":[],"stats":[{"id":"base_maximum_life","min":40,"max":50}]}
+            {"type":"desc","stats":["base_maximum_life"],"variants":[{"when":["#"],"text":"{0:+d} to maximum Life","handlers":[]}]}
+            {"type":"desc","stats":["mana_+%"],"variants":[{"when":["1|#"],"text":"{0}% increased maximum Mana","handlers":[]},{"when":["#|-1"],"text":"{0}% reduced maximum Mana","handlers":[["negate",1]]}]}
+            {"type":"desc","stats":["local_influence_mod_requires_unique_monster_presence"],"variants":[],"wrap":"While a Unique Enemy is in your Presence, {0}"}
+            {"type":"desc","stats":["local_influence_mod_requires_celestial_boss_presence"],"variants":[],"wrap":"While a Pinnacle Atlas Boss is in your Presence, {0}"}
+            """);
+
+        Assert.Equal(["While a Unique Enemy is in your Presence, +(40-50) to maximum Life"], catalog.Lines(catalog.Mods["EldritchLife1"]));
+        Assert.Equal(["While a Unique Enemy is in your Presence, +45 to maximum Life"], catalog.Lines(catalog.Mods["EldritchLife1"], [45, 1]));
+        Assert.Equal(["While a Pinnacle Atlas Boss is in your Presence, (10-20)% reduced maximum Mana",
+            "While a Pinnacle Atlas Boss is in your Presence, +(5-6) to maximum Life"], catalog.Lines(catalog.Mods["EldritchHybrid1"]));
+        Assert.Equal(["+(40-50) to maximum Life"], catalog.Lines(catalog.Mods["PlainLife1"]));
+        // An older Gateway sends no wrap: the flag stat is silent and the line stays as it was.
+        var older = CrafterCatalog.Parse("""
+            {"type":"mod","id":"EldritchLife1","name":"","generation":28,"domain":1,"level":75,"families":[3],"tags":[],"stats":[{"id":"base_maximum_life","min":40,"max":50},{"id":"local_influence_mod_requires_unique_monster_presence","min":1,"max":1}]}
+            {"type":"desc","stats":["base_maximum_life"],"variants":[{"when":["#"],"text":"{0:+d} to maximum Life","handlers":[]}]}
+            """);
+        Assert.Equal(["+(40-50) to maximum Life"], older.Lines(older.Mods["EldritchLife1"]));
+    }
+
+    [Fact]
     public void The_bundled_item_catalog_works_without_import_and_fills_gaps_in_local_translations()
     {
         var catalog = CrafterCatalog.Parse(Lines);
