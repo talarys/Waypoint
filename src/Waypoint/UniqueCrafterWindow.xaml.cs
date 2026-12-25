@@ -131,7 +131,7 @@ public partial class UniqueCrafterWindow : FormWindow
         if (CorruptionPage.IsChecked == true) ShowCorruption();
     }
 
-    static bool Matches(string source, string query) => source.Contains(query, StringComparison.OrdinalIgnoreCase);
+    static bool Matches(string source, string query) => CrafterSearch.Matches(source, query);
 
     // --- Uniques ---
 
@@ -143,7 +143,8 @@ public partial class UniqueCrafterWindow : FormWindow
         string search = UniqueSearch.Text.Trim();
         var rows = _catalog.Uniques
             .Where(u => search.Length == 0 || Matches(u.Name, search) || Matches(u.Base, search) || Matches(u.Class, search))
-            .OrderBy(u => u.Name, StringComparer.Create(L.Current.Culture, true))
+            .OrderBy(u => CrafterSearch.Rank(search, u.Name, u.Base, u.Class))
+            .ThenBy(u => u.Name, StringComparer.Create(L.Current.Culture, true))
             .ThenBy(u => u.Base, StringComparer.Ordinal)
             .Select(u => new UniqueRow(u, IconOf(u.Class), u.Name, $"{ClassName(u.Class)} · {BaseNameOf(u.Base)}"))
             .ToList();
@@ -232,6 +233,7 @@ public partial class UniqueCrafterWindow : FormWindow
         var rows = CorruptionMods()
             .Where(r => search.Length == 0 || Matches(r.Text, search) || Matches(r.Mod.Id, search) || Matches(r.Detail, search)
                 || r.Mod.Tags.Any(t => Matches(t, search)))
+            .OrderBy(r => CrafterSearch.Rank(search, r.Text, r.Mod.Id, r.Detail))
             .Select(r => new CorruptionRow(r.Mod, r.Text, r.Detail, r.Mod.Level <= _item.ItemLevel ? 1 : .5))
             .ToList();
         CorruptionList.ItemsSource = rows;

@@ -255,7 +255,7 @@ public partial class ItemCrafterWindow : FormWindow
 
     string ClassName(string itemClass) => _display?.ClassName(itemClass) ?? itemClass;
     string BaseName(CraftBase item) => _display?.BaseName(item) ?? item.Name;
-    static bool Matches(string source, string query) => source.Contains(query, StringComparison.OrdinalIgnoreCase);
+    static bool Matches(string source, string query) => CrafterSearch.Matches(source, query);
 
     void ShowClasses()
     {
@@ -301,7 +301,8 @@ public partial class ItemCrafterWindow : FormWindow
             .Where(b => _class is null || b.Class == _class)
             .Select(b => (Base: b, Name: BaseName(b)))
             .Where(row => search.Length == 0 || Matches(row.Name, search) || Matches(row.Base.Name, search) || Matches(row.Base.Id, search))
-            .OrderBy(row => Array.IndexOf(ClassOrder, row.Base.Class) is int i and >= 0 ? i : 100).ThenBy(row => row.Base.Class, StringComparer.Ordinal)
+            .OrderBy(row => CrafterSearch.Rank(search, row.Name, row.Base.Name, row.Base.Id))
+            .ThenBy(row => Array.IndexOf(ClassOrder, row.Base.Class) is int i and >= 0 ? i : 100).ThenBy(row => row.Base.Class, StringComparer.Ordinal)
             .ThenBy(row => row.Base.DropLevel).ThenBy(row => row.Name, StringComparer.Create(L.Current.Culture, true))
             .Select(row => new BaseRow(row.Base, IconOf(row.Base.Class), row.Name, BaseDetail(row.Base)))
             .ToList();
@@ -433,6 +434,8 @@ public partial class ItemCrafterWindow : FormWindow
             }
             if (rows.Count > 1500) break;
         }
+        // Rows that hold the search as typed come before those found with skipped characters (a stable sort).
+        if (search.Length > 0) rows = [.. rows.OrderBy(r => CrafterSearch.Rank(search, r.Text, r.Detail))];
         ModList.ItemsSource = rows;
         ModHint.Text = rows.Count == 0 ? L.Text("Nothing matches.") : L.Text("{0} shown. The best tier for the item level comes first in each group.", rows.Count);
     }
